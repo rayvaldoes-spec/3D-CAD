@@ -458,6 +458,9 @@
           <div id="hud-measure-badge" class="hidden bg-sky-950/90 border border-sky-400/50 px-2.5 py-1 rounded text-[11px] font-mono text-sky-200 shadow">
             Pengukuran: Klik 2 titik pada model 3D
           </div>
+          <div id="hud-sim-sensor" class="hidden bg-cad-panel/95 border border-emerald-500/50 px-2.5 py-1 rounded text-[11px] font-mono text-emerald-300 shadow">
+            Simulasi Karakuri: Siaga
+          </div>
         </div>
 
         <!-- Viewport HUD: Top-Right Quick Operations -->
@@ -1684,6 +1687,67 @@
         break;
       }
 
+      case 'operator_human': {
+        // Ergonomic 3D Industrial Operator (Legs, Torso, Vest, Head, Hard Hat, Articulated Arms)
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xd9a982, roughness: 0.7, metalness: 0.05 });
+        const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2b3648, roughness: 0.8 });
+        const vestMat = new THREE.MeshStandardMaterial({ color: 0xd49a3e, roughness: 0.55 });
+        const hatMat = new THREE.MeshStandardMaterial({ color: 0x4a8ec2, roughness: 0.35 });
+        // Legs
+        [-110, 110].forEach(lx => {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(52, 46, 780, 12), pantsMat);
+          leg.position.set(lx, -h / 2 + 390, 0); grp.add(leg);
+          const shoe = new THREE.Mesh(new THREE.BoxGeometry(105, 70, 210), darkMetalMat());
+          shoe.position.set(lx, -h / 2 + 35, -35); grp.add(shoe);
+        });
+        // Torso + Safety Vest
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(360, 520, 200), vestMat);
+        torso.position.set(0, -h / 2 + 1040, 0); addEdgeLines(torso); grp.add(torso);
+        // Head + Safety Helmet
+        const head = new THREE.Mesh(new THREE.SphereGeometry(105, 16, 14), skinMat);
+        head.position.set(0, -h / 2 + 1430, 0); grp.add(head);
+        const hat = new THREE.Mesh(new THREE.SphereGeometry(116, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hatMat);
+        hat.position.set(0, -h / 2 + 1455, 0); grp.add(hat);
+        // Articulated Arms Pivot Group (moves during simulation to place box from pallet onto Karakuri!)
+        const armsPivot = new THREE.Group();
+        armsPivot.name = 'operator_arms';
+        armsPivot.position.set(0, -h / 2 + 1220, -20);
+        [-225, 225].forEach(ax => {
+          const arm = new THREE.Mesh(new THREE.CylinderGeometry(42, 36, 520, 12), mat);
+          arm.rotation.x = Math.PI * 0.38;
+          arm.position.set(ax, -120, -190);
+          armsPivot.add(arm);
+          const hand = new THREE.Mesh(new THREE.SphereGeometry(42, 10, 10), skinMat);
+          hand.position.set(ax, -220, -400);
+          armsPivot.add(hand);
+        });
+        grp.add(armsPivot);
+        break;
+      }
+
+      case 'box_sensor': {
+        // Photoelectric / Inductive Box Sensor mounted on bracket with live glowing LED indicator!
+        const post = new THREE.Mesh(new THREE.BoxGeometry(26, h, 26), darkMetalMat());
+        addEdgeLines(post); grp.add(post);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(56, 48, 50), mat);
+        head.position.set(0, h / 2 - 24, -18); addEdgeLines(head); grp.add(head);
+        const lens = new THREE.Mesh(new THREE.CylinderGeometry(13, 13, 12, 14), chromeMat());
+        lens.rotation.x = Math.PI / 2; lens.position.set(0, h / 2 - 24, -44); grp.add(lens);
+        const ledMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0x78350f, emissiveIntensity: 0.6, roughness: 0.2 });
+        const led = new THREE.Mesh(new THREE.SphereGeometry(16, 14, 14), ledMat);
+        led.name = 'sensor_led';
+        led.position.set(0, h / 2 + 18, -18);
+        grp.add(led);
+        // Detection beam visual (visible when box triggers sensor)
+        const beamMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.25 });
+        const beam = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, d, 8), beamMat);
+        beam.name = 'sensor_beam';
+        beam.rotation.x = Math.PI / 2;
+        beam.position.set(0, h / 2 - 24, -d / 2 - 42);
+        grp.add(beam);
+        break;
+      }
+
       case 'sensor': {
         const body = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.45, h * 0.45, w, 16), mat);
         body.rotation.z = Math.PI / 2; grp.add(body);
@@ -1833,6 +1897,7 @@
         hasHoles: p.hasHoles, explodeDir: p.explodeDir ? [...p.explodeDir] : [0, 0, 0],
         sketchPoints: p.sketchPoints ? p.sketchPoints.map(pt => ({ ...pt })) : null,
         simRole: p.simRole || null,
+        simMeta: p.simMeta ? { ...p.simMeta } : null,
         simMotion: p.simMotion || 'none',
         simSpeed: p.simSpeed !== undefined ? p.simSpeed : 1.0,
         simAmp: p.simAmp !== undefined ? p.simAmp : 160
@@ -1923,6 +1988,7 @@
       explodeDir: opts.explodeDir || [0, 0, 0],
       sketchPoints: opts.sketchPoints || null,
       simRole: opts.simRole || null,
+      simMeta: opts.simMeta ? { ...opts.simMeta } : null,
       simMotion: opts.simMotion || 'none', // none, rot_x, rot_y, rot_z, slide_x, slide_y, slide_z, pivot_z
       simSpeed: opts.simSpeed !== undefined ? Number(opts.simSpeed) : 1.0,
       simAmp: opts.simAmp !== undefined ? Number(opts.simAmp) : 160,
@@ -2569,6 +2635,13 @@
         rebuildGizmo();
         renderBOMPanel();
         saveWorkspaceAuto();
+        const connNow = detectKarakuriConveyorConnection();
+        const pushedBoxes = findBoxesOnAllKarakuris();
+        if (connNow.connected) {
+          toast('Karakuri TERSAMBUNG ke Roller Conveyor! Klik "Simulasi" untuk mendorong & mengalirkan box.');
+        } else if (pushedBoxes.length && state.selectedIds.some(id => pushedBoxes.some(pb => pb.box.id === id))) {
+          toast('Box terdeteksi di atas Karakuri! Klik "Simulasi" agar ikut terdorong pendorong tipis kuning.');
+        }
       }
       isOrbiting = false;
       isPanning = false;
@@ -2676,16 +2749,147 @@
           else if (p.simMotion === 'slide_z') dz = sVal * amp;
           else if (p.simMotion === 'pivot_z') drz = sVal * 0.45;
         } else if (p.simRole === 'roller_spin') {
-          drz = state.simTime * 2.0;
+          const conn = detectKarakuriConveyorConnection();
+          if (conn.kRef) {
+            const cyc = (state.simTime * 0.16) % 1;
+            if (conn.connected && cyc >= 0.50 && cyc <= 0.95) drz = -state.simTime * 3.5 * conn.dirSign;
+          } else {
+            drz = -state.simTime * 2.2;
+          }
+        } else if (p.simRole === 'karakuri_roller') {
+          const cyc = (state.simTime * 0.16) % 1;
+          if (cyc <= 0.56) drz = -state.simTime * 3.2;
+        } else if (p.simRole === 'karakuri_weight') {
+          const cyc = (state.simTime * 0.16) % 1;
+          const kF = cyc < 0.52 ? (cyc / 0.52) : (cyc < 0.72 ? 1 : (cyc < 0.94 ? 1 - ((cyc - 0.72) / 0.22) : 0));
+          dy = kF * 135;
+        } else if (p.simRole === 'karakuri_weight_up') {
+          const cyc = (state.simTime * 0.16) % 1;
+          const kF = cyc < 0.52 ? (cyc / 0.52) : (cyc < 0.72 ? 1 : (cyc < 0.94 ? 1 - ((cyc - 0.72) / 0.22) : 0));
+          dy = -kF * 165;
+        } else if (p.simRole === 'karakuri_lever') {
+          const cyc = (state.simTime * 0.16) % 1;
+          const kF = cyc < 0.52 ? (cyc / 0.52) : (cyc < 0.72 ? 1 : (cyc < 0.94 ? 1 - ((cyc - 0.72) / 0.22) : 0));
+          drz = -kF * 0.20;
+        } else if (p.simRole === 'karakuri_lever_up') {
+          const cyc = (state.simTime * 0.16) % 1;
+          const kF = cyc < 0.52 ? (cyc / 0.52) : (cyc < 0.72 ? 1 : (cyc < 0.94 ? 1 - ((cyc - 0.72) / 0.22) : 0));
+          drz = kF * 0.22;
+        } else if (p.simRole === 'karakuri_sensor') {
+          const cyc = (state.simTime * 0.16) % 1;
+          const conn = detectKarakuriConveyorConnection();
+          const triggered = cyc >= 0.48 && cyc <= 0.72;
+          const led = p.mesh.getObjectByName('sensor_led');
+          const beam = p.mesh.getObjectByName('sensor_beam');
+          if (led && led.material) {
+            const hex = triggered ? (conn.connected ? 0x22c55e : 0x38bdf8) : 0xf59e0b;
+            led.material.color.setHex(hex);
+            led.material.emissive.setHex(hex);
+            led.material.emissiveIntensity = triggered ? 1.8 : 0.35;
+          }
+          if (beam && beam.material) {
+            beam.material.color.setHex(conn.connected ? 0x22c55e : 0xf59e0b);
+            beam.material.opacity = triggered ? 0.85 : 0.18;
+          }
+        } else if (p.simRole === 'karakuri_pusher' && p.simMeta) {
+          // Thin yellow pusher glides along Karakuri slope (Atas->Bawah or Bawah->Atas) and returns cleanly
+          const cyc = (state.simTime * 0.16) % 1;
+          const sm = p.simMeta;
+          const pFrac = cyc < 0.52 ? (cyc / 0.52) : (cyc < 0.72 ? 1 : (cyc < 0.94 ? 1 - ((cyc - 0.72) / 0.22) : 0));
+          dx = pFrac * sm.endRelX;
+          dy = pFrac * sm.endRelY;
+          dz = 0;
+          const hudSim = document.getElementById('hud-sim-sensor');
+          const attached = findBoxesOnKarakuri(p);
+          const conn = detectKarakuriConveyorConnection(p);
+          const dirLbl = sm.mode === 'up' ? 'Bawah → Atas' : 'Atas → Bawah';
+          if (hudSim) {
+            hudSim.classList.remove('hidden');
+            if (!attached.length) {
+              hudSim.textContent = `Pendorong Tipis Kuning (${dirLbl}) aktif — Taruh Box/Kotak di atas Karakuri agar ikut terdorong!`;
+            } else if (cyc < 0.52) {
+              hudSim.textContent = `Pendorong Kuning mendorong ${attached.length} box (${dirLbl}, ${Math.abs(sm.slopeDeg)}°)`;
+            } else if (conn.connected && cyc < 0.94) {
+              hudSim.textContent = `Sensor Box Aktif ✓ → ${attached.length} box terdorong mengalir ke Roller Conveyor!`;
+            } else if (!conn.connected && cyc < 0.92) {
+              hudSim.textContent = `Box sampai di Sensor Output — Geser Karakuri mendekati Roller Conveyor untuk menyambungkan!`;
+            } else {
+              hudSim.textContent = `Pendorong Kuning kembali ke posisi awal (${dirLbl})`;
+            }
+          }
         } else if (p.simRole === 'karakuri_bin') {
           dx = sVal * 230; dy = -sVal * 28;
-        } else if (p.simRole === 'karakuri_weight') {
-          dy = sVal * 70;
-        } else if (p.simRole === 'karakuri_lever') {
-          drz = sVal * 0.18;
         }
 
         deltaMap[p.id] = { dx, dy, dz, drx, dry, drz };
+      });
+
+      // 1B. Dynamic Physics Coupling: Any user-placed Box / Kotak resting on top of a Karakuri gets pushed by the Thin Yellow Pusher!
+      const cycK = (state.simTime * 0.16) % 1;
+      const pFracK = cycK < 0.52 ? (cycK / 0.52) : (cycK < 0.72 ? 1 : (cycK < 0.94 ? 1 - ((cycK - 0.72) / 0.22) : 0));
+      state.parts.filter(kp => kp.visible && kp.simRole === 'karakuri_pusher' && kp.simMeta).forEach(pusher => {
+        const sm = pusher.simMeta;
+        const conn = detectKarakuriConveyorConnection(pusher);
+        const boxesOnTrack = findBoxesOnKarakuri(pusher);
+        if (!boxesOnTrack.length) return;
+
+        const slopeRad = THREE.MathUtils.degToRad(sm.slopeDeg || -8);
+        const trackStartX = pusher.x + sm.trackStartRelX;
+        const rollerBaseY = pusher.y + sm.rollerTopRelY;
+        const pusherFrontX = pusher.x + pFracK * sm.endRelX + (pusher.w / 2);
+        const kEndX = pusher.x + sm.endRelX;
+
+        boxesOnTrack.forEach(b => {
+          const bw = b.w || 200;
+          const bh = b.h || 120;
+          const baseRad = THREE.MathUtils.degToRad(b.rz || 0);
+          let tx = b.x, ty = b.y, tz = b.z, trz = baseRad;
+          const endBoxX = kEndX + (pusher.w / 2) + (bw / 2) + 6;
+          const endBoxY = rollerBaseY + (sm.outH - sm.inH) + (bh / 2) + 2;
+
+          if (cycK < 0.52) {
+            // Pusher advances: once pusher front touches the back of user's box, it pushes the box along the exact Karakuri slope!
+            const pushedX = Math.min(endBoxX, pusherFrontX + (bw / 2) + 4);
+            if (pushedX > b.x) {
+              tx = pushedX;
+              const tTrack = Math.max(0, Math.min(1, (tx - trackStartX) / Math.max(1, sm.trackLen)));
+              ty = rollerBaseY + tTrack * (sm.outH - sm.inH) + (bh / 2) + 2;
+              trz = slopeRad;
+            }
+          } else if (conn.connected && cycK < 0.62) {
+            // Smooth handoff from Karakuri output onto physically connected Roller Conveyor
+            const f = (cycK - 0.52) / 0.10;
+            tx = THREE.MathUtils.lerp(endBoxX, conn.entryX, f);
+            ty = THREE.MathUtils.lerp(endBoxY, conn.rollerTopY + bh / 2 + 4, f);
+            tz = THREE.MathUtils.lerp(b.z, conn.centerZ, f);
+            trz = THREE.MathUtils.lerp(slopeRad, 0, f);
+          } else if (conn.connected && cycK < 0.94) {
+            // Glides flat across connected Roller Conveyor
+            const f = (cycK - 0.62) / 0.32;
+            tx = THREE.MathUtils.lerp(conn.entryX, conn.exitX, f);
+            ty = conn.rollerTopY + bh / 2 + 4;
+            tz = conn.centerZ;
+            trz = 0;
+          } else if (!conn.connected && cycK < 0.92) {
+            // Holds at Karakuri output Sensor Box waiting for Roller Conveyor connection
+            tx = endBoxX;
+            ty = endBoxY;
+            tz = b.z;
+            trz = slopeRad;
+          } else {
+            // Clean cycle reset back to where user placed the box
+            tx = b.x; ty = b.y; tz = b.z; trz = baseRad;
+          }
+
+          deltaMap[b.id] = {
+            dx: tx - b.x,
+            dy: ty - b.y,
+            dz: tz - b.z,
+            drx: 0,
+            dry: 0,
+            drz: trz - baseRad
+          };
+        });
       });
 
       // 2. Propagate Part-to-Part Mechanical Simulation Links (Driver -> Driven)
@@ -3053,68 +3257,213 @@
     logCmd(`Menambahkan Troli Industri ${L}×${W}×${H} mm (total ${state.parts.length} part)`);
   }
 
-  // D. KARAKURI GRAVITY FEEDER & COUNTERWEIGHT MECHANISM
+  // D. KARAKURI GENERATOR — 2 TIPE (ATAS KE BAWAH & BAWAH KE ATAS) TANPA OPERATOR, TERHUBUNG OTOMATIS KE ROLLER CONVEYOR SAAT DIGESER
   function generateKarakuri(cfg = {}) {
     const L = Number(cfg.length) || 1400;
-    const W = Number(cfg.width) || 550;
-    const H = Number(cfg.height) || 900;
+    const W = Number(cfg.width) || 560;
+    const mode = cfg.mode === 'up' ? 'up' : 'down'; // 'down' = Atas ke Bawah, 'up' = Bawah ke Atas
+    const slopeDeg = Math.max(4, Math.min(18, Number(cfg.slope) || 8));
     const clearFirst = cfg.clear === true;
 
     if (clearFirst) clearWorkspace(true);
     else if (state.parts.length) pushUndoSnapshot();
     const startIdx = state.parts.length;
     const offsetX = clearFirst ? 0 : getNonOverlappingOffsetX(L);
-    if (!state.parts.length) state.projectName = `Karakuri Gravity Feeder ${L}×${W} mm`;
+    const modeLabel = mode === 'up' ? 'Bawah → Atas (Pengangkat Pemberat)' : 'Atas → Bawah (Gravitasi Turun)';
+    if (!state.parts.length) state.projectName = `Karakuri ${modeLabel}`;
 
-    // Main Aluminum T-Slot Frame Posts
-    [[-L / 2 + 60, -W / 2], [L / 2 - 60, -W / 2], [-L / 2 + 60, W / 2], [L / 2 - 60, W / 2]].forEach(([px, pz], i) => {
-      const ph = px < 0 ? H : H - 140;
+    const slopeRad = THREE.MathUtils.degToRad(slopeDeg);
+    const dropY = Math.round(Math.tan(slopeRad) * L);
+
+    // Input & Output heights based on Karakuri Type
+    const inH  = mode === 'up' ? (Number(cfg.lowHeight) || 520) : (Number(cfg.height) || 980);
+    const outH = mode === 'up' ? (inH + dropY) : Math.max(520, inH - dropY);
+    const trackAngleDeg = mode === 'up' ? slopeDeg : -slopeDeg;
+
+    const kStartX = -L / 2;
+    const kEndX = L / 2;
+    const midY = (inH + outH) / 2;
+    const krkGroupId = 'cmb_krk_' + Date.now(); // Grouped so user can drag entire Karakuri easily toward Roller Conveyor!
+
+    // 1. Karakuri T-Slot Aluminum Frame Posts
+    [[kStartX + 55, -W / 2], [kEndX - 55, -W / 2], [kStartX + 55, W / 2], [kEndX - 55, W / 2]].forEach(([px, pz], i) => {
+      const isInput = px < 0;
+      const ph = Math.max(260, (isInput ? inH : outH) - 25);
       addPartInternal({
-        name: `Tiang Profil T-Slot 0${i + 1}`, code: `KRK-PST-0${i + 1}`, group: 'Karakuri Feeder', category: 'Struktur T-Slot',
+        name: `Tiang Karakuri T-Slot 0${i + 1}`, code: `KRK-PST-0${i + 1}`, group: 'Karakuri', combinedId: krkGroupId, category: 'Struktur T-Slot',
         kind: 'tslot', layerId: 'layer_frame', materialId: 'aluminum',
-        w: ph, h: 40, d: 40, thick: 3, x: px, y: ph / 2, z: pz, rz: 90, explodeDir: [px > 0 ? 0.5 : -0.5, 0, pz > 0 ? 0.5 : -0.5]
+        w: ph, h: 40, d: 40, thick: 3, x: px, y: ph / 2, z: pz, rz: 90,
+        explodeDir: [isInput ? -0.5 : 0.5, 0, pz > 0 ? 0.5 : -0.5]
       });
     });
 
-    // Inclined Gravity Tracks (Left & Right)
-    [-W / 2 + 40, W / 2 - 40].forEach((tz, i) => {
+    // 2. Inclined Gravity / Lifting Tracks (Left & Right) + Mini Rollers along the slope
+    [-W / 2 + 35, W / 2 - 35].forEach((tz, i) => {
       addPartInternal({
-        name: `Track Gravitasi Miring ${i === 0 ? 'Kiri' : 'Kanan'}`, code: `KRK-TRK-0${i + 1}`, group: 'Karakuri Feeder', category: 'Track Gravitasi',
+        name: `Rel Karakuri ${mode === 'up' ? 'Naik' : 'Turun'} ${i === 0 ? 'Kiri' : 'Kanan'}`, code: `KRK-TRK-0${i + 1}`, group: 'Karakuri', combinedId: krkGroupId, category: 'Track Karakuri',
         kind: 'c_channel', layerId: 'layer_mech', materialId: 'galvanized',
-        w: L, h: 45, d: 35, thick: 2.5, x: 0, y: H - 90, z: tz, rz: -6.5, explodeDir: [0, 0.8, i === 0 ? -0.6 : 0.6]
+        w: L + 30, h: 45, d: 35, thick: 2.5, x: 0, y: midY - 22, z: tz, rz: trackAngleDeg,
+        explodeDir: [0, 0.8, i === 0 ? -0.6 : 0.6]
       });
     });
+    const kRollerCnt = 7;
+    for (let i = 0; i < kRollerCnt; i++) {
+      const f = (i + 0.5) / kRollerCnt;
+      const rx = kStartX + f * L;
+      const ry = inH + (outH - inH) * f - 22;
+      addPartInternal({
+        name: `Roller Karakuri 0${i + 1}`, code: `KRK-GRL-0${i + 1}`, group: 'Karakuri', combinedId: krkGroupId, category: 'Track Karakuri',
+        kind: 'roller', layerId: 'layer_mech', materialId: 'sus304',
+        w: 36, h: 36, d: W - 60, thick: 2, x: rx, y: ry, z: 0, simRole: 'karakuri_roller',
+        explodeDir: [0, 1.0, 0]
+      });
+    }
 
-    // Pivot Lever & Counterweight Mechanism (Simulated!)
+    // 3. Pivot Lever + Pillow Block + Counterweight (for Up-Lifter, counterweight drops to lift box up; for Down-Gravity, counterweight rises)
     addPartInternal({
-      name: 'Tuas Pengungkit Mekanik (Pivot Lever)', code: 'KRK-LVR-01', group: 'Karakuri Feeder', category: 'Mekanisme Karakuri',
+      name: `Tuas Mekanik Karakuri (${mode === 'up' ? 'Pengangkat' : 'Penyeimbang'})`, code: 'KRK-LVR-01', group: 'Karakuri', combinedId: krkGroupId, category: 'Mekanisme Karakuri',
       kind: 'hollow_shs', layerId: 'layer_mech', materialId: 'painted_yel',
-      w: 780, h: 30, d: 30, thick: 2, x: 0, y: H - 270, z: 0, constraint: 'revolute',
-      explodeDir: [0, -0.4, 0], simRole: 'karakuri_lever'
+      w: Math.round(L * 0.65), h: 30, d: 30, thick: 2, x: 0, y: Math.max(220, midY - 190), z: 0, constraint: 'revolute',
+      explodeDir: [0, -0.4, 0], simRole: mode === 'up' ? 'karakuri_lever_up' : 'karakuri_lever'
     });
     addPartInternal({
-      name: 'Bantalan Poros Pivot (Pillow Block)', code: 'KRK-BRG-01', group: 'Karakuri Feeder', category: 'Bantalan',
+      name: 'Bantalan Poros Pivot (Pillow Block)', code: 'KRK-BRG-01', group: 'Karakuri', combinedId: krkGroupId, category: 'Bantalan',
       kind: 'pillow_block', layerId: 'layer_mech', materialId: 'painted_blue',
-      w: 140, h: 70, d: 40, thick: 25, x: 0, y: H - 300, z: 0, explodeDir: [0, -0.8, 0]
+      w: 140, h: 70, d: 40, thick: 25, x: 0, y: Math.max(185, midY - 225), z: 0, explodeDir: [0, -0.8, 0]
     });
     addPartInternal({
-      name: 'Pemberat Pengembali (Counterweight)', code: 'KRK-CWT-01', group: 'Karakuri Feeder', category: 'Mekanisme Karakuri',
+      name: `Pemberat Counterweight (${mode === 'up' ? 'Pengangkat Bawah→Atas' : 'Pengembali'})`, code: 'KRK-CWT-01', group: 'Karakuri', combinedId: krkGroupId, category: 'Mekanisme Karakuri',
       kind: 'box', layerId: 'layer_mech', materialId: 'painted_dark',
-      w: 140, h: 160, d: 180, thick: 20, x: -380, y: 360, z: 0, constraint: 'slider',
-      explodeDir: [-1.1, -0.5, 0], simRole: 'karakuri_weight'
+      w: 160, h: 180, d: 200, thick: 20, x: mode === 'up' ? (kEndX - 180) : (kStartX + 180), y: mode === 'up' ? 420 : 320, z: 0, constraint: 'slider',
+      explodeDir: [-1.0, -0.5, 0], simRole: mode === 'up' ? 'karakuri_weight_up' : 'karakuri_weight'
     });
+
+    // 4. Box Sensor with Live LED at Karakuri Output (detects pushed box AND physical connection to Roller Conveyor!)
     addPartInternal({
-      name: 'Kotak Material (Bin Simulasi)', code: 'KRK-BIN-01', group: 'Karakuri Feeder', category: 'Material Handling',
-      kind: 'box', layerId: 'layer_5p', materialId: 'plastic',
-      w: 320, h: 160, d: W - 120, thick: 4, x: 0, y: H + 15, z: 0, rz: -6.5,
-      explodeDir: [0, 1.5, 0], simRole: 'karakuri_bin'
+      name: 'Sensor Box Output Karakuri', code: 'SNS-BOX-01', group: 'Karakuri', combinedId: krkGroupId, category: 'Sensor & Kontrol',
+      kind: 'box_sensor', layerId: 'layer_fast', materialId: 'painted_blue',
+      w: 60, h: 240, d: W - 40, thick: 10, x: kEndX + 18, y: outH + 55, z: W / 2 + 28,
+      simRole: 'karakuri_sensor', explodeDir: [0, 1.2, 0.9]
+    });
+
+    // 5. Thin Yellow Pusher (Pendorong Tipis Berwarna Kuning — mendorong setiap box/kotak yang ditaruh di atas Karakuri!)
+    const pusherStartX = kStartX + 45;
+    const pusherStartY = inH + 58;
+    const pusherEndX = kEndX - 25;
+    const pusherEndY = outH + 58;
+    addPartInternal({
+      name: `Pendorong Tipis Kuning Karakuri (${mode === 'up' ? 'Bawah→Atas' : 'Atas→Bawah'})`, code: 'KRK-PSH-01', group: 'Karakuri', combinedId: krkGroupId, category: 'Mekanisme Karakuri',
+      kind: 'plate', layerId: 'layer_mech', materialId: 'painted_yel', color: '#facc15',
+      w: 18, h: 115, d: Math.max(220, W - 110), thick: 18,
+      x: pusherStartX, y: pusherStartY, z: 0, rz: trackAngleDeg,
+      simRole: 'karakuri_pusher',
+      simMeta: {
+        mode,
+        L,
+        W,
+        inH,
+        outH,
+        slopeDeg: trackAngleDeg,
+        endRelX: pusherEndX - pusherStartX,
+        endRelY: pusherEndY - pusherStartY,
+        trackLen: L,
+        trackWidth: W,
+        trackStartRelX: kStartX - pusherStartX,
+        trackEndRelX: kEndX - pusherStartX,
+        rollerTopRelY: inH - pusherStartY
+      },
+      explodeDir: [0, 1.3, 0]
     });
 
     shiftNewlyAddedParts(startIdx, offsetX);
     refreshAllUI();
-    focusSelectedOrAll();
-    toast('Karakuri ditambahkan! Part sebelumnya tetap tersimpan.');
-    logCmd(`Menambahkan Karakuri Gravity Feeder (total ${state.parts.length} part)`);
+    focusSelectedOrAll(true);
+    const conn = detectKarakuriConveyorConnection();
+    toast(conn.connected
+      ? `Karakuri (${modeLabel}) dengan Pendorong Kuning ditambahkan & TERSAMBUNG ke Roller Conveyor! Taruh Box di atasnya lalu klik Simulasi.`
+      : `Karakuri (${modeLabel}) dengan Pendorong Kuning ditambahkan (tanpa palet & box bawaan). Taruh Box/Kotak di atasnya agar ikut terdorong!`);
+    logCmd(`Membuat Karakuri ${modeLabel} + Pendorong Tipis Kuning (${slopeDeg}°)`);
+  }
+
+  // Detects any user-placed Box / Kotak resting on top of a Karakuri track so the Thin Yellow Pusher pushes it!
+  function findBoxesOnKarakuri(pusher) {
+    if (!pusher || !pusher.simMeta) return [];
+    const sm = pusher.simMeta;
+    const trackStartX = pusher.x + sm.trackStartRelX;
+    const trackEndX = pusher.x + sm.trackEndRelX;
+    const rollerBaseY = pusher.y + sm.rollerTopRelY;
+    const halfZ = (sm.trackWidth / 2) + 220;
+
+    return state.parts.filter(b => {
+      if (!b.visible || !b.mesh || b.id === pusher.id) return false;
+      if (pusher.combinedId && b.combinedId === pusher.combinedId) return false;
+      if (b.group === 'Karakuri' || String(b.simRole || '').startsWith('karakuri_') || b.simRole === 'roller_spin') return false;
+      const isBoxShape = (
+        b.kind === 'box' ||
+        b.kind === 'ind_box' ||
+        b.kind === 'pallet' ||
+        /box|kotak|kardus|peti|kontainer|balok|cube|crate/i.test(b.name || '')
+      );
+      if (!isBoxShape) return false;
+      if (b.x < trackStartX - 180 || b.x > trackEndX + 180) return false;
+      if (Math.abs(b.z - pusher.z) > halfZ) return false;
+      const t = Math.max(0, Math.min(1, (b.x - trackStartX) / Math.max(1, sm.trackLen)));
+      const surfaceY = rollerBaseY + t * (sm.outH - sm.inH);
+      const boxBottomY = b.y - (b.h || 100) / 2;
+      return boxBottomY >= surfaceY - 150 && boxBottomY <= surfaceY + 360;
+    });
+  }
+
+  function findBoxesOnAllKarakuris() {
+    const out = [];
+    state.parts.filter(p => p.visible && p.simRole === 'karakuri_pusher' && p.simMeta).forEach(pusher => {
+      findBoxesOnKarakuri(pusher).forEach(box => out.push({ pusher, box }));
+    });
+    return out;
+  }
+
+  // Dynamic proximity detector: checks if a Karakuri output touches/connects to any Roller Conveyor in the workspace!
+  function detectKarakuriConveyorConnection(specificPusher) {
+    const kRef = specificPusher || state.parts.find(p => (p.simRole === 'karakuri_pusher' || p.simRole === 'karakuri_flow_box') && p.simMeta);
+    if (!kRef) return { connected: false };
+    const sm = kRef.simMeta;
+    const kOutX = kRef.x + (sm.trackEndRelX !== undefined ? sm.trackEndRelX : sm.endRelX);
+    const kOutSurfaceY = (sm.rollerTopRelY !== undefined)
+      ? (kRef.y + sm.rollerTopRelY + (sm.outH - sm.inH))
+      : (kRef.y + sm.endRelY - kRef.h / 2);
+    const kOutZ = kRef.z;
+
+    // Find all Roller Conveyor rollers (independent of Karakuri)
+    const convRollers = state.parts.filter(p => p.visible && p.mesh && p.simRole === 'roller_spin');
+    if (!convRollers.length) return { connected: false, kRef };
+
+    const cBox = new THREE.Box3();
+    convRollers.forEach(r => cBox.expandByObject(r.mesh));
+    if (cBox.isEmpty()) return { connected: false, kRef };
+
+    const cCenterZ = (cBox.min.z + cBox.max.z) / 2;
+    const distLeftEnd = Math.abs(kOutX - cBox.min.x);
+    const distRightEnd = Math.abs(kOutX - cBox.max.x);
+    const distZ = Math.abs(kOutZ - cCenterZ);
+    const distY = Math.abs(kOutSurfaceY - cBox.max.y);
+
+    // Connected when Karakuri output is dragged near either end of Roller Conveyor!
+    const nearLeft = distLeftEnd <= 360;
+    const nearRight = distRightEnd <= 360;
+    if ((nearLeft || nearRight) && distZ <= 420 && distY <= 360) {
+      const fromLeft = distLeftEnd <= distRightEnd;
+      return {
+        connected: true,
+        kRef,
+        entryX: fromLeft ? cBox.min.x + 80 : cBox.max.x - 80,
+        exitX: fromLeft ? cBox.max.x - 140 : cBox.min.x + 140,
+        rollerTopY: cBox.max.y,
+        surfaceY: cBox.max.y + kRef.h / 2 + 4,
+        centerZ: cCenterZ,
+        dirSign: fromLeft ? 1 : -1
+      };
+    }
+    return { connected: false, kRef };
   }
 
   // E0. HEAVY-DUTY INDUSTRIAL STORAGE RACK GENERATOR (4 TIERS + BOXES)
@@ -3755,8 +4104,9 @@
       generateTrolley({ length: L, width: W, height: H, tiers: 3 });
       reply = `Rakitan <b>Troli Industri Otomotif ${L} × ${W} × ${H} mm</b> dengan 3 tingkat rak SUS304, 4 roda caster swivel+rem, gagang dorong, dan bumper pelindung telah dibuat.`;
     } else if (p.includes('karakuri') || p.includes('gravity') || p.includes('feeder')) {
-      generateKarakuri({});
-      reply = `Rakitan <b>Karakuri Gravity Feeder</b> (rangka profil T-slot, track miring, tuas pivot, pemberat/counterweight, dan bin material) telah dibuat. Tekan tombol <b>Simulasi</b> untuk melihat gerakan mekanisme.`;
+      const mode = (p.includes('bawah ke atas') || p.includes('naik') || p.includes('angkat') || p.includes('lifter')) ? 'up' : 'down';
+      generateKarakuri({ mode });
+      reply = `Rakitan <b>Karakuri ${mode === 'up' ? 'Bawah → Atas (Pengangkat Pemberat)' : 'Atas → Bawah (Gravitasi Turun)'}</b> tanpa operator telah ditambahkan dengan Palet Samping dan Sensor Box. Geser Karakuri mendekati Roller Conveyor agar terhubung otomatis saat Simulasi.`;
     } else if (p.includes('rak') || p.includes('rack') || p.includes('gudang')) {
       const L = extractNumberAfter(p, ['panjang', 'length'], 1600);
       const W = extractNumberAfter(p, ['lebar', 'width'], 600);
@@ -4624,23 +4974,33 @@
   }
 
   function openKarakuriModal() {
-    showModal('Generator Mekanisme Karakuri — Gravity Feeder & Pemberat', `
-      <p class="text-[11px] text-cad-muted">Membangun rangka profil T-slot miring, track gravitasi, tuas engsel pivot, bantalan pillow block, pemberat pengembali (counterweight), dan kotak material yang siap disimulasikan pergerakannya.</p>
-      <div class="grid grid-cols-3 gap-2">
-        <div><label class="text-[10px] text-cad-muted">Panjang (mm)</label><input id="krk-l" type="number" value="1400" class="cad-input w-full" /></div>
-        <div><label class="text-[10px] text-cad-muted">Lebar (mm)</label><input id="krk-w" type="number" value="550" class="cad-input w-full" /></div>
-        <div><label class="text-[10px] text-cad-muted">Tinggi (mm)</label><input id="krk-h" type="number" value="900" class="cad-input w-full" /></div>
+    showModal('Generator Karakuri (Pendorong Tipis Kuning & Sensor Box — Tanpa Palet/Box Bawaan)', `
+      <p class="text-[11px] text-cad-muted">Karakuri dilengkapi <b>Pendorong Tipis Berwarna Kuning</b> tanpa palet &amp; box bawaan. Taruh bentuk <b>Box/Kotak</b> apa saja di atas rel Karakuri agar otomatis ikut terdorong saat Simulasi, dan geser ke dekat Roller Conveyor agar aliran tersambung otomatis.</p>
+      <div class="space-y-2">
+        <div>
+          <label class="text-[10px] text-cad-muted">Tipe Arah Karakuri</label>
+          <select id="krk-mode" class="cad-select w-full mt-0.5">
+            <option value="down">Tipe 1: Atas ke Bawah (Gravitasi Turun ke Conveyor)</option>
+            <option value="up">Tipe 2: Bawah ke Atas (Pengangkat Pemberat — Tanpa Angkat Beban)</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div><label class="text-[10px] text-cad-muted">Panjang (mm)</label><input id="krk-l" type="number" value="1400" class="cad-input w-full" /></div>
+          <div><label class="text-[10px] text-cad-muted">Lebar (mm)</label><input id="krk-w" type="number" value="560" class="cad-input w-full" /></div>
+          <div><label class="text-[10px] text-cad-muted">Kemiringan (°)</label><input id="krk-slope" type="number" value="8" min="4" max="18" class="cad-input w-full" /></div>
+        </div>
       </div>
     `, `
       <button class="tool-btn" id="m-cancel">Batal</button>
-      <button class="tool-btn !bg-cyan-700 !border-cyan-500 text-white" id="m-build-krk">Bangun Mekanisme Karakuri</button>
+      <button class="tool-btn active" id="m-build-krk">Tambahkan Karakuri 3D</button>
     `);
     document.getElementById('m-cancel').onclick = closeModal;
     document.getElementById('m-build-krk').onclick = () => {
       generateKarakuri({
+        mode: document.getElementById('krk-mode').value,
         length: document.getElementById('krk-l').value,
         width: document.getElementById('krk-w').value,
-        height: document.getElementById('krk-h').value
+        slope: document.getElementById('krk-slope').value
       });
       closeModal(); switchViewportTab('3d');
     };
@@ -5127,6 +5487,8 @@
     if (!state.simRunning) {
       state.parts.forEach(p => applyPartTransformToMesh(p));
       if (simLinkGroup) { while (simLinkGroup.children.length) simLinkGroup.remove(simLinkGroup.children[0]); }
+      const hudSim = document.getElementById('hud-sim-sensor');
+      if (hudSim) hudSim.classList.add('hidden');
     }
     toast(state.simRunning ? 'Simulasi universal & hubungan antar part berjalan.' : 'Simulasi dihentikan & posisi part dikembalikan.');
   }
@@ -5741,11 +6103,8 @@
     lucide.createIcons();
   });
 })();
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    });
-  }
 </script>
+
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});}</script>
 </body>
 </html>
